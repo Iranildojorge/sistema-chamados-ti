@@ -1,83 +1,135 @@
-# API de Abertura e Acompanhamento de Chamados de Suporte de TI
+# Sistema de Abertura e Acompanhamento de Chamados de Suporte de TI
 
-API RESTful em **Java 21** e **Spring Boot 3.5.16** para organização e rastreabilidade completa de chamados de suporte de TI, baseada no projeto da disciplina **Análise e Projeto de Sistemas (UEA)**.
+Aplicação full-stack organizada em **monorepositório** (`backend/` + `frontend/`), composta por API RESTful em **Java 21 + Spring Boot 3.5.16** e interface web em **Angular standalone** servida via **Nginx**, desenvolvida com apoio do **Spec Kit** para o Projeto Prático Final da disciplina **Análise e Projeto de Sistemas (UEA)**.
 
-## Arquitetura e Padrões de Projeto
+- **Relatório Completo de Implementação**: [docs/Relatorio_Implementacao.md](docs/Relatorio_Implementacao.md)
+- **Protótipo no Figma**: [Sistema de Chamados de TI (Figma)](https://www.figma.com/design/rME8wkiDORsIZiAWOsudFf/Sistema-de-Chamados-de-TI?node-id=3-82&t=6ZbkR697OffEZ3Tb-1)
 
-- **Camadas separadas**: `controller`, `service`, `repository` (+ `Specification`), `domain` (`model` e `enums`), `dto` (Java `record`s), `event`, `security`, `exception` e `config` sob `br.edu.uea.chamados`.
-- **Padrões aplicados**:
-  1. **Repository** (`Spring Data JPA` + `JpaSpecificationExecutor` + `@Lock(PESSIMISTIC_WRITE)` na assunção de chamado);
-  2. **Service** (regras transacionais das histórias `H1`–`H12`, máquina de estados e relatórios);
-  3. **DTO** (Java 21 `record`s imutáveis com Bean Validation + `GlobalExceptionHandler` para `400`, `401`, `403`, `404` e `409`);
-  4. **Observer** (`ApplicationEventPublisher` publicando `ChamadoStatusAlteradoEvent` + `@EventListener` em `HistoricoChamadoListener` e `NotificacaoChamadoListener`).
-- **Modelagem JPA**: identificadores `UUID`, enums persistidos como `STRING`, relacionamentos `@ManyToOne(fetch = FetchType.LAZY)` sem `CascadeType.REMOVE`, `@Version` em `Chamado` e sem `@Data` em entidades JPA.
-- **Segurança**: Spring Security stateless + OAuth2 Resource Server / JOSE (`HS256`), senhas em BCrypt e RBAC (`ROLE_SOLICITANTE`, `ROLE_TECNICO`, `ROLE_ATENDENTE`, `ROLE_ADMIN`).
+---
+
+## Estrutura do Monorepositório
+
+```text
+chamados-ti-api/
+├── backend/              # API Spring Boot (Java 21, Maven Wrapper, Dockerfile)
+├── frontend/             # Aplicação Angular standalone (proxy dev + Nginx Dockerfile)
+├── docs/                 # Documentos base, diagrama de domínio e Relatório de Implementação
+├── specs/                # Especificações Spec-Kit (001-chamados-suporte-ti e 002-frontend-chamados-ti)
+├── docker-compose.yml    # Orquestração integrada: db + backend + frontend
+└── .env.example          # Variáveis de ambiente de referência
+```
+
+---
 
 ## Pré-requisitos
 
-- **Java 21 LTS** (Maven já incluído via **Maven Wrapper** `./mvnw` / `.\mvnw.cmd`)
-- **Docker** e **Docker Compose** (para execução em produção com PostgreSQL)
+### Execução Completa via Containers (Recomendado)
+- **Docker** e **Docker Compose** (ex.: Docker Desktop ativo com Docker Compose v2+)
 
-## Execução Local — Perfil `dev` (H2 + `data.sql`)
+### Execução Local em Desenvolvimento (Sem Docker)
+- **Java 21 LTS** (Maven Wrapper já incluído em `backend/mvnw` / `backend/mvnw.cmd`)
+- **Node.js 22+** e **npm** (para rodar e compilar o projeto Angular em `frontend/`)
+
+---
+
+## Execução com Comando Único (Docker Compose)
+
+Na raiz do repositório (`chamados-ti-api/`):
 
 ```powershell
-# Compilar e executar toda a suíte de testes automatizados
-.\mvnw.cmd test
-
-# Subir a API no perfil dev (H2 em memória populado via data.sql)
-.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"
+# Sobe PostgreSQL 16 (db), API Spring Boot (backend) e Angular + Nginx (frontend)
+docker compose up --build
 ```
 
-- **Swagger UI**: `http://localhost:8080/swagger-ui/index.html`
-- **OpenAPI JSON**: `http://localhost:8080/v3/api-docs`
-- **H2 Console** (somente `dev`): `http://localhost:8080/h2-console` (`JDBC URL`: `jdbc:h2:mem:chamadosdb`, usuário `sa`, senha vazia)
-
-### Credenciais Iniciais de Teste (`dev` e primeiro boot `prod`)
-
-| Papel | E-mail | Matrícula | Senha |
-| :--- | :--- | :--- | :--- |
-| `ADMIN` | `admin@uea.edu.br` | `ADM001` | `Admin@123` |
-| `ATENDENTE` | `atendente@uea.edu.br` | `ATD001` | `Atendente@123` |
-| `TECNICO` | `tecnico1@uea.edu.br` | `TEC001` | `Tecnico@123` |
-| `TECNICO` (`dev`) | `tecnico2@uea.edu.br` | `TEC002` | `Tecnico@123` |
-| `SOLICITANTE` | `solicitante1@uea.edu.br` | `SOL001` | `Solicitante@123` |
-| `SOLICITANTE` (`dev`) | `solicitante2@uea.edu.br` | `SOL002` | `Solicitante@123` |
-
-## Execução em Container — Perfil `prod` (PostgreSQL + Docker Compose)
+Para executar em segundo plano (`detached`) e acompanhar saúde dos 3 containers:
 
 ```powershell
-# (Opcional) Personalizar variáveis de ambiente
-Copy-Item .env.example .env
-
-# Construir imagem multi-stage e subir PostgreSQL + API
 docker compose up -d --build
-
-# Verificar saúde dos containers e logs
 docker compose ps
-docker compose logs -f api
+docker compose logs -f
+```
 
-# Encerrar containers (mantendo os volumes persistentes pgdata e anexos_data)
+Para encerrar os containers preservando os volumes persistentes (`pgdata` e `anexos_data`):
+
+```powershell
 docker compose down
 ```
 
-> Em `prod`, o `application-prod.properties` utiliza PostgreSQL com `JPA_DDL_AUTO=update` (podendo ser alternado para `validate` via variável de ambiente) e desabilita o H2 Console.
+---
 
-## Principais Endpoints (`/api`)
+## Variáveis de Ambiente
 
-| Grupo | Rotas | Papéis |
+Todas as variáveis possuem valores padrão seguros para execução imediata em [docker-compose.yml](docker-compose.yml) e podem ser personalizadas copiando [.env.example](.env.example) para `.env`:
+
+| Variável | Padrão | Descrição |
 | :--- | :--- | :--- |
-| **Auth** | `POST /api/auth/login`, `GET /api/auth/me` | Público (login) / Autenticado |
-| **Chamados** | `POST /api/chamados`, `POST /api/chamados/atendente`, `GET /api/chamados` (filtros dinâmicos + paginação), `GET /api/chamados/fila`, `GET /api/chamados/{id}`, `GET /api/chamados/protocolo/{protocolo}`, `GET /api/chamados/{id}/historico`, `PUT /api/chamados/{id}`, `PATCH /api/chamados/{id}/encaminhar`, `PATCH /api/chamados/{id}/assumir`, `PATCH /api/chamados/{id}/solucao`, `PATCH /api/chamados/{id}/confirmar`, `PATCH /api/chamados/{id}/reabrir` | Conforme RBAC de `H1`–`H9` |
-| **Anexos** | `POST /api/chamados/{chamadoId}/anexos`, `GET /api/chamados/{chamadoId}/anexos`, `GET /api/chamados/{chamadoId}/anexos/{anexoId}/download` | Autenticado (com regra de posse/papel) |
-| **Notificações** | `GET /api/notificacoes`, `PATCH /api/notificacoes/{id}/lida`, `PATCH /api/notificacoes/marcar-todas-lidas` | Autenticado (somente próprias) |
-| **Usuários** | `POST/GET/PUT /api/usuarios`, `PATCH /api/usuarios/{id}/status` | `ADMIN` (`ATENDENTE` lê solicitantes) |
-| **Equipes** | `POST/GET/PUT /api/equipes`, `PATCH /api/equipes/{id}/status` | `ADMIN` (leitura para autenticados) |
-| **Categorias** | `POST/GET/PUT/DELETE /api/categorias`, `PATCH /api/categorias/{id}/desativar`, `PATCH /api/categorias/{id}/ativar` | `ADMIN` (leitura para autenticados) |
-| **Relatórios** | `GET /api/relatorios/indicadores`, `GET /api/relatorios/exportar?formato=PDF\|CSV` | `ADMIN` |
+| `FRONTEND_PORT` | `4200` | Porta exposta no host para o Nginx do frontend (porta interna `80`) |
+| `API_PORT` | `8080` | Porta exposta no host para a API Spring Boot |
+| `DB_PORT` | `5432` | Porta exposta no host para o PostgreSQL 16 |
+| `DB_NAME` | `chamadosdb` | Nome do banco PostgreSQL |
+| `DB_USERNAME` | `chamados` | Usuário do PostgreSQL |
+| `DB_PASSWORD` | `chamados123` | Senha do PostgreSQL |
+| `JPA_DDL_AUTO` | `update` | Estratégia Hibernate DDL em `prod` (`update` ou `validate`) |
+| `JWT_SECRET` | `chamados-ti-uea-prod-secret-key-change-me-256-bits-2026` | Segredo HMAC HS256 (mínimo 32 bytes / 256 bits) |
+| `JWT_EXPIRATION_SECONDS` | `3600` | Tempo de expiração do token JWT em segundos |
+| `APP_SEED_ENABLED` | `true` | Habilita o seed idempotente inicial (`ProdSeedInitializer`) quando o PostgreSQL está vazio |
 
-## Documentação e Especificação do Projeto
+---
 
-- Documento base (Trabalho Prático 1): `docs/Projeto_Pratico_1_Iranildo_Nunes.pdf`
-- Enunciado do Projeto Final: `docs/Projeto Prático Final v2.pdf`
-- Diagrama do Modelo de Domínio: `docs/model-diagram.png`
-- Artefatos Spec-Kit (especificação, plano, modelo de dados, contratos OpenAPI e tarefas): `specs/001-chamados-suporte-ti/`
+## URLs de Acesso e Protótipo
+
+- **Frontend Web (Angular + Nginx)**: `http://localhost:4200`
+- **Backend API Base**: `http://localhost:8080` (também acessível via proxy reverso em `http://localhost:4200/api/...`)
+- **Swagger UI (OpenAPI 3)**: `http://localhost:8080/swagger-ui/index.html`
+- **OpenAPI JSON**: `http://localhost:8080/v3/api-docs`
+- **Protótipo no Figma**: https://www.figma.com/design/rME8wkiDORsIZiAWOsudFf/Sistema-de-Chamados-de-TI?node-id=3-82&t=6ZbkR697OffEZ3Tb-1
+
+---
+
+## Credenciais de Teste por Perfil
+
+O login aceita **e-mail** ou **matrícula**. Em Docker (`prod`), os 4 usuários abaixo são criados automaticamente no primeiro boot por `ProdSeedInitializer`:
+
+| Papel | E-mail | Matrícula | Senha | Observação |
+| :--- | :--- | :--- | :--- | :--- |
+| **ADMIN** | `admin@uea.edu.br` | `ADM001` | `Admin@123` | `prod` e `dev` |
+| **ATENDENTE** | `atendente@uea.edu.br` | `ATD001` | `Atendente@123` | `prod` e `dev` |
+| **TECNICO** | `tecnico1@uea.edu.br` | `TEC001` | `Tecnico@123` | `prod` e `dev` |
+| **SOLICITANTE** | `solicitante1@uea.edu.br` | `SOL001` | `Solicitante@123` | `prod` e `dev` |
+| **TECNICO 2** | `tecnico2@uea.edu.br` | `TEC002` | `Tecnico@123` | Somente perfil `dev` (`data.sql`) |
+| **SOLICITANTE 2** | `solicitante2@uea.edu.br` | `SOL002` | `Solicitante@123` | Somente perfil `dev` (`data.sql`) |
+
+---
+
+## Execução Local em Desenvolvimento (Sem Docker)
+
+### 1. Backend (`dev` com H2 + `data.sql`)
+
+```powershell
+cd backend
+.\mvnw.cmd test
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"
+```
+
+- Console H2 (disponível somente em `dev`): `http://localhost:8080/h2-console` (`JDBC URL`: `jdbc:h2:mem:chamadosdb`, usuário `sa`, senha vazia).
+
+### 2. Frontend (`ng serve` com proxy `/api/**` → `8080`)
+
+```powershell
+cd frontend
+npm install
+npm test -- --watch=false
+npm start
+```
+
+- Aplicação web em `http://localhost:4200` encaminhando `/api/**` para `http://localhost:8080` via [frontend/proxy.conf.json](frontend/proxy.conf.json).
+
+---
+
+## Documentação e Artefatos
+
+- **Relatório de Implementação (9 tópicos do edital)**: [docs/Relatorio_Implementacao.md](docs/Relatorio_Implementacao.md)
+- **Diagrama de Domínio (imagem original)**: [docs/model-diagram.png](docs/model-diagram.png)
+- **Especificações e Tarefas (Spec Kit)**:
+  - Backend: [specs/001-chamados-suporte-ti/](specs/001-chamados-suporte-ti/)
+  - Frontend & Monorepo: [specs/002-frontend-chamados-ti/](specs/002-frontend-chamados-ti/)
