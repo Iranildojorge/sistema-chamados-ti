@@ -1,0 +1,1043 @@
+openapi: 3.0.3
+info:
+  title: API de Abertura e Acompanhamento de Chamados de Suporte de TI
+  version: 1.0.0
+  description: >
+    API RESTful para gestão completa de chamados de suporte técnico de TI (UEA - Análise e Projeto de Sistemas).
+    Inclui máquina de estados, fila priorizada, histórico auditável, notificações via padrão Observer,
+    filtros dinâmicos paginados, autenticação JWT (HS256) e exportação de relatórios PDF/CSV.
+servers:
+  - url: http://localhost:8080
+    description: Ambiente local / Docker
+
+tags:
+  - name: Auth
+    description: Autenticação JWT e perfil do usuário autenticado
+  - name: Chamados
+    description: Abertura, fila técnica, assunção, solução, confirmação, reabertura e consulta filtrada
+  - name: Anexos
+    description: Upload, listagem e download de anexos de chamados
+  - name: Notificacoes
+    description: Consulta e leitura de notificações geradas automaticamente por eventos
+  - name: Usuarios
+    description: Gestão administrativa de usuários (Solicitante, Técnico, Atendente, Admin)
+  - name: Equipes
+    description: Gestão de equipes de suporte de TI
+  - name: Categorias
+    description: Gestão de categorias de chamados e proteção contra exclusão em uso
+  - name: Relatorios
+    description: Indicadores gerenciais e exportação em PDF e CSV
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    StatusChamado:
+      type: string
+      enum: [ABERTO, EM_ATENDIMENTO, AGUARDANDO_CONFIRMACAO, REABERTO, CONCLUIDO]
+    Prioridade:
+      type: string
+      enum: [BAIXA, MEDIA, ALTA]
+    Papel:
+      type: string
+      enum: [SOLICITANTE, TECNICO, ATENDENTE, ADMIN]
+    FormatoRelatorio:
+      type: string
+      enum: [PDF, CSV]
+
+    ApiErrorResponse:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          type: integer
+        error:
+          type: string
+        message:
+          type: string
+        path:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+
+    LoginRequest:
+      type: object
+      required: [login, senha]
+      properties:
+        login:
+          type: string
+          description: E-mail ou matrícula do usuário
+        senha:
+          type: string
+          format: password
+
+    LoginResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+        tokenType:
+          type: string
+          example: Bearer
+        expiresIn:
+          type: integer
+          example: 3600
+        usuarioId:
+          type: string
+          format: uuid
+        nome:
+          type: string
+        email:
+          type: string
+        papel:
+          $ref: '#/components/schemas/Papel'
+
+    AbrirChamadoRequest:
+      type: object
+      required: [titulo, descricao, setor, categoriaId, prioridade]
+      properties:
+        titulo:
+          type: string
+          maxLength: 150
+        descricao:
+          type: string
+        equipamento:
+          type: string
+          maxLength: 120
+        setor:
+          type: string
+          maxLength: 100
+        categoriaId:
+          type: string
+          format: uuid
+        prioridade:
+          $ref: '#/components/schemas/Prioridade'
+
+    AbrirChamadoAtendenteRequest:
+      type: object
+      required: [titulo, descricao, setor, categoriaId, prioridade]
+      properties:
+        solicitanteId:
+          type: string
+          format: uuid
+        matriculaSolicitante:
+          type: string
+        titulo:
+          type: string
+          maxLength: 150
+        descricao:
+          type: string
+        equipamento:
+          type: string
+        setor:
+          type: string
+        categoriaId:
+          type: string
+          format: uuid
+        prioridade:
+          $ref: '#/components/schemas/Prioridade'
+
+    EncaminharChamadoRequest:
+      type: object
+      required: [categoriaId, prioridade]
+      properties:
+        categoriaId:
+          type: string
+          format: uuid
+        prioridade:
+          $ref: '#/components/schemas/Prioridade'
+        equipeId:
+          type: string
+          format: uuid
+        observacao:
+          type: string
+
+    RegistrarSolucaoRequest:
+      type: object
+      required: [solucao]
+      properties:
+        diagnostico:
+          type: string
+        solucao:
+          type: string
+
+    ReabrirChamadoRequest:
+      type: object
+      required: [motivo]
+      properties:
+        motivo:
+          type: string
+
+    ChamadoDetalheResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        protocolo:
+          type: string
+        titulo:
+          type: string
+        descricao:
+          type: string
+        equipamento:
+          type: string
+          nullable: true
+        setor:
+          type: string
+        prioridade:
+          $ref: '#/components/schemas/Prioridade'
+        status:
+          $ref: '#/components/schemas/StatusChamado'
+        dataAbertura:
+          type: string
+          format: date-time
+        dataEncerramento:
+          type: string
+          format: date-time
+          nullable: true
+        diagnostico:
+          type: string
+          nullable: true
+        solucao:
+          type: string
+          nullable: true
+        solicitanteId:
+          type: string
+          format: uuid
+        solicitanteNome:
+          type: string
+        tecnicoId:
+          type: string
+          format: uuid
+          nullable: true
+        tecnicoNome:
+          type: string
+          nullable: true
+        atendenteId:
+          type: string
+          format: uuid
+          nullable: true
+        categoriaId:
+          type: string
+          format: uuid
+        categoriaNome:
+          type: string
+        equipeId:
+          type: string
+          format: uuid
+          nullable: true
+        equipeNome:
+          type: string
+          nullable: true
+
+    NotificacaoResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        chamadoId:
+          type: string
+          format: uuid
+        protocolo:
+          type: string
+        mensagem:
+          type: string
+        dataEnvio:
+          type: string
+          format: date-time
+        lida:
+          type: boolean
+
+    IndicadoresRelatorioResponse:
+      type: object
+      properties:
+        totalChamados:
+          type: integer
+          format: int64
+        concluidos:
+          type: integer
+          format: int64
+        pendentes:
+          type: integer
+          format: int64
+        totalReaberturas:
+          type: integer
+          format: int64
+        taxaReaberturaPercentual:
+          type: number
+          format: double
+        tempoMedioAtendimentoMinutos:
+          type: number
+          format: double
+        porStatus:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        porPrioridade:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        porCategoria:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        porEquipe:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+
+security:
+  - bearerAuth: []
+
+paths:
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Autenticar usuário e emitir token JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Autenticação bem-sucedida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          description: Dados inválidos
+        '401':
+          description: Credenciais inválidas ou usuário inativo
+
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      summary: Consultar dados do usuário autenticado
+      responses:
+        '200':
+          description: Perfil retornado com sucesso
+        '401':
+          description: Não autenticado
+
+  /api/v1/chamados:
+    post:
+      tags: [Chamados]
+      summary: Abrir chamado (SOLICITANTE)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AbrirChamadoRequest'
+      responses:
+        '201':
+          description: Chamado criado com status ABERTO
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChamadoDetalheResponse'
+        '400':
+          description: Campos obrigatórios ausentes ou inválidos
+        '403':
+          description: Papel não autorizado
+        '409':
+          description: Categoria desativada
+    get:
+      tags: [Chamados]
+      summary: Consultar chamados com filtros dinâmicos e paginação
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/StatusChamado'
+        - name: prioridade
+          in: query
+          schema:
+            $ref: '#/components/schemas/Prioridade'
+        - name: setor
+          in: query
+          schema:
+            type: string
+        - name: categoriaId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: tecnicoId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: equipeId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: dataInicio
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: dataFim
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: protocolo
+          in: query
+          schema:
+            type: string
+        - name: termo
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Página de chamados filtrados
+        '400':
+          description: Intervalo de datas inválido
+
+  /api/v1/chamados/atendente:
+    post:
+      tags: [Chamados]
+      summary: Abrir chamado em nome de um solicitante (ATENDENTE)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AbrirChamadoAtendenteRequest'
+      responses:
+        '201':
+          description: Chamado registrado para o solicitante
+        '404':
+          description: Solicitante não localizado
+
+  /api/v1/chamados/fila:
+    get:
+      tags: [Chamados]
+      summary: Visualizar fila de chamados ABERTOS/REABERTOS sem técnico
+      parameters:
+        - name: prioridade
+          in: query
+          schema:
+            $ref: '#/components/schemas/Prioridade'
+        - name: categoriaId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: setor
+          in: query
+          schema:
+            type: string
+        - name: equipeId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Fila ordenada por prioridade e data de abertura
+
+  /api/v1/chamados/{id}:
+    get:
+      tags: [Chamados]
+      summary: Consultar detalhes de um chamado
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Detalhe do chamado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChamadoDetalheResponse'
+        '403':
+          description: Acesso negado a chamado de outro solicitante
+        '404':
+          description: Chamado não encontrado
+    put:
+      tags: [Chamados]
+      summary: Atualizar/complementar dados do chamado enquanto ABERTO (ATENDENTE)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Chamado atualizado e alteração registrada no histórico
+        '409':
+          description: Chamado não está mais em status ABERTO
+
+  /api/v1/chamados/protocolo/{protocolo}:
+    get:
+      tags: [Chamados]
+      summary: Consultar chamado por protocolo
+      parameters:
+        - name: protocolo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Detalhe do chamado
+        '403':
+          description: Acesso negado
+        '404':
+          description: Protocolo não encontrado
+
+  /api/v1/chamados/{id}/historico:
+    get:
+      tags: [Chamados]
+      summary: Consultar histórico de movimentações do chamado
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Lista cronológica de movimentações
+
+  /api/v1/chamados/{id}/encaminhar:
+    patch:
+      tags: [Chamados]
+      summary: Classificar e encaminhar chamado para equipe enquanto ABERTO (ATENDENTE)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EncaminharChamadoRequest'
+      responses:
+        '200':
+          description: Chamado classificado e encaminhado
+        '409':
+          description: Status inválido ou categoria sem equipe vinculada
+
+  /api/v1/chamados/{id}/assumir:
+    patch:
+      tags: [Chamados]
+      summary: Assumir chamado disponível da fila (TECNICO)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Chamado assumido e alterado para EM_ATENDIMENTO
+        '409':
+          description: Chamado já assumido por outro técnico ou status inválido
+
+  /api/v1/chamados/{id}/solucao:
+    patch:
+      tags: [Chamados]
+      summary: Registrar diagnóstico/solução e enviar para confirmação (TECNICO responsável)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistrarSolucaoRequest'
+      responses:
+        '200':
+          description: Solução registrada e status alterado para AGUARDANDO_CONFIRMACAO
+        '400':
+          description: Solução obrigatória não preenchida
+        '403':
+          description: Técnico não é o responsável pelo chamado
+        '409':
+          description: Chamado não está em EM_ATENDIMENTO
+
+  /api/v1/chamados/{id}/confirmar:
+    patch:
+      tags: [Chamados]
+      summary: Confirmar resolução e concluir chamado (SOLICITANTE dono)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Chamado alterado para CONCLUIDO
+        '403':
+          description: Solicitante não é o dono do chamado
+        '409':
+          description: Chamado não está em AGUARDANDO_CONFIRMACAO
+
+  /api/v1/chamados/{id}/reabrir:
+    patch:
+      tags: [Chamados]
+      summary: Informar que o problema não foi resolvido com motivo e reabrir (SOLICITANTE dono)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReabrirChamadoRequest'
+      responses:
+        '200':
+          description: Chamado alterado para REABERTO e devolvido à fila sem técnico
+        '400':
+          description: Motivo obrigatório ausente
+        '403':
+          description: Solicitante não é o dono do chamado
+        '409':
+          description: Chamado não está em AGUARDANDO_CONFIRMACAO
+
+  /api/v1/chamados/{chamadoId}/anexos:
+    post:
+      tags: [Anexos]
+      summary: Enviar anexo para um chamado
+      parameters:
+        - name: chamadoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Anexo salvo
+        '400':
+          description: Arquivo inválido ou acima de 5 MB
+    get:
+      tags: [Anexos]
+      summary: Listar anexos de um chamado
+      parameters:
+        - name: chamadoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Lista de anexos
+
+  /api/v1/chamados/{chamadoId}/anexos/{anexoId}/download:
+    get:
+      tags: [Anexos]
+      summary: Baixar anexo de um chamado
+      parameters:
+        - name: chamadoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: anexoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Conteúdo binário do anexo
+
+  /api/v1/notificacoes:
+    get:
+      tags: [Notificacoes]
+      summary: Listar notificações do usuário autenticado
+      parameters:
+        - name: apenasNaoLidas
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Página de notificações do usuário
+
+  /api/v1/notificacoes/{id}/lida:
+    patch:
+      tags: [Notificacoes]
+      summary: Marcar notificação própria como lida
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Notificação marcada como lida
+        '403':
+          description: Notificação pertence a outro usuário
+
+  /api/v1/notificacoes/marcar-todas-lidas:
+    patch:
+      tags: [Notificacoes]
+      summary: Marcar todas as notificações do usuário autenticado como lidas
+      responses:
+        '204':
+          description: Todas as notificações atualizadas
+
+  /api/v1/usuarios:
+    post:
+      tags: [Usuarios]
+      summary: Cadastrar usuário (ADMIN)
+      responses:
+        '201':
+          description: Usuário criado
+        '409':
+          description: Matrícula ou e-mail duplicado
+    get:
+      tags: [Usuarios]
+      summary: Listar usuários (ADMIN; ATENDENTE limitado a solicitantes)
+      responses:
+        '200':
+          description: Página de usuários
+
+  /api/v1/usuarios/{id}:
+    get:
+      tags: [Usuarios]
+      summary: Consultar usuário por ID (ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Usuário encontrado
+    put:
+      tags: [Usuarios]
+      summary: Atualizar dados do usuário (ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Usuário atualizado
+
+  /api/v1/usuarios/{id}/status:
+    patch:
+      tags: [Usuarios]
+      summary: Ativar ou desativar usuário (ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Status atualizado
+
+  /api/v1/equipes:
+    post:
+      tags: [Equipes]
+      summary: Criar equipe (ADMIN)
+      responses:
+        '201':
+          description: Equipe criada
+    get:
+      tags: [Equipes]
+      summary: Listar equipes
+      responses:
+        '200':
+          description: Lista de equipes
+
+  /api/v1/equipes/{id}:
+    put:
+      tags: [Equipes]
+      summary: Atualizar equipe (ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Equipe atualizada
+
+  /api/v1/equipes/{id}/status:
+    patch:
+      tags: [Equipes]
+      summary: Ativar/desativar equipe (ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Status atualizado
+
+  /api/v1/categorias:
+    post:
+      tags: [Categorias]
+      summary: Criar categoria (ADMIN)
+      responses:
+        '201':
+          description: Categoria criada
+    get:
+      tags: [Categorias]
+      summary: Listar categorias
+      responses:
+        '200':
+          description: Lista de categorias
+
+  /api/v1/categorias/{id}:
+    put:
+      tags: [Categorias]
+      summary: Atualizar categoria (ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Categoria atualizada
+    delete:
+      tags: [Categorias]
+      summary: Excluir categoria sem chamados vinculados (ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Categoria excluída
+        '409':
+          description: Categoria possui chamados vinculados — utilize desativação
+
+  /api/v1/categorias/{id}/desativar:
+    patch:
+      tags: [Categorias]
+      summary: Desativar categoria preservando histórico (ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Categoria desativada
+
+  /api/v1/categorias/{id}/ativar:
+    patch:
+      tags: [Categorias]
+      summary: Reativar categoria (ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Categoria reativada
+
+  /api/v1/relatorios/indicadores:
+    get:
+      tags: [Relatorios]
+      summary: Consultar indicadores gerenciais por filtros (ADMIN)
+      parameters:
+        - name: dataInicio
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: dataFim
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: categoriaId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: prioridade
+          in: query
+          schema:
+            $ref: '#/components/schemas/Prioridade'
+        - name: setor
+          in: query
+          schema:
+            type: string
+        - name: equipeId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Indicadores consolidados
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndicadoresRelatorioResponse'
+        '400':
+          description: Período inválido (dataInicio > dataFim)
+
+  /api/v1/relatorios/exportar:
+    get:
+      tags: [Relatorios]
+      summary: Exportar relatório filtrado em PDF ou CSV (ADMIN)
+      parameters:
+        - name: formato
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/FormatoRelatorio'
+        - name: dataInicio
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: dataFim
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: categoriaId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: prioridade
+          in: query
+          schema:
+            $ref: '#/components/schemas/Prioridade'
+        - name: setor
+          in: query
+          schema:
+            type: string
+        - name: equipeId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Arquivo PDF ou CSV gerado com sucesso
+        '400':
+          description: Período ou formato inválido
